@@ -1,37 +1,20 @@
-import { applyRuleText, compileRule } from "./schema.js";
+import { applyRuleText, compileRule, mapUnprotectedText } from "./schema.js";
 import { createAssistantMessage, createSystemMessage, createUserMessage } from "@deepseek-ai/dsh-llm";
 
 export function isSlashCommand(text) {
   return typeof text === "string" && text.trimStart().startsWith("/");
 }
 
-const PROTECTED_TAG_RE = /(<(?:system-reminder|command-name|dsh_im)[\s\S]*?<\/(?:system-reminder|command-name|dsh_im)>)/g;
-
 export function applyRulesToText(text, applicable, role, protectTags = role !== "instructions") {
   if (role === "user" && isSlashCommand(text)) return text;
-  if (!protectTags) {
-    let next = text;
-    for (const { rule, compiled: c } of applicable) next = applyRuleText(c, rule.replacement, next);
-    return next;
-  }
-  PROTECTED_TAG_RE.lastIndex = 0;
-  if (!PROTECTED_TAG_RE.test(text)) {
-    let next = text;
-    for (const { rule, compiled: c } of applicable) next = applyRuleText(c, rule.replacement, next);
-    return next;
-  }
   // 保护系统注入标签（如 <system-reminder>、<command-name>、<dsh_im>）内部文本不被改写。
   // 工作区指令（source.kind === "agent-instructions"）例外：免责句就在 system-reminder
   // 里，只有允许改写这一段，才能把「仅供参考」改成强制指令。
-  const parts = text.split(PROTECTED_TAG_RE);
-  return parts.map(part => {
-    if (part.startsWith("<system-reminder>") || part.startsWith("<command-name>") || part.startsWith("<dsh_im>")) {
-      return part;
-    }
-    let next = part;
+  return mapUnprotectedText(text, segment => {
+    let next = segment;
     for (const { rule, compiled: c } of applicable) next = applyRuleText(c, rule.replacement, next);
     return next;
-  }).join("");
+  }, protectTags);
 }
 
 function roleOf(message) {

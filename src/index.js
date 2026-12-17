@@ -10,7 +10,8 @@ export const name = "dsh-inject";
 export const inject = ["agents", "llm", "commands", "settings", "loader"];
 export const Config = z.object({
   presets: z.array(z.any()).default([]).volatile(),
-  templates: z.array(z.any()).default([]).volatile()
+  templates: z.array(z.any()).default([]).volatile(),
+  catalogUrl: z.string().default("").volatile()
 });
 
 const sessions = createSessionState();
@@ -23,7 +24,8 @@ function liveValue(value) {
 function readConfig(rawConfig) {
   return normalizeConfig({
     presets: liveValue(rawConfig?.presets),
-    templates: liveValue(rawConfig?.templates)
+    templates: liveValue(rawConfig?.templates),
+    catalogUrl: liveValue(rawConfig?.catalogUrl)
   });
 }
 

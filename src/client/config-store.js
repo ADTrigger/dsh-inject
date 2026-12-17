@@ -3,23 +3,28 @@
  * 命名空间，因此这里只做「读快照」和「整组原子写入」两件事。
  */
 
-import { defaultPresets, defaultTemplates, normalizeConfig, normalizePreset, normalizeRule, normalizeTemplate, compileRule, applyRuleText, KEYSMITH_DEFAULT_RULES } from "../schema.js";
+import { normalizeConfig, normalizePreset, normalizeRule, normalizeTemplate, compileRule, applyRuleText, mapUnprotectedText } from "../schema.js";
 
-export const EMPTY_CONFIG = { presets: [], templates: [] };
+export const EMPTY_CONFIG = { presets: [], templates: [], catalogUrl: "" };
 
 export function readConfig(scope) {
   const value = scope.getSnapshot().value;
   return normalizeConfig({
-    presets: Array.isArray(value?.presets) && value.presets.length ? value.presets : undefined,
-    templates: Array.isArray(value?.templates) && value.templates.length ? value.templates : undefined
+    presets: Array.isArray(value?.presets) ? value.presets : undefined,
+    templates: Array.isArray(value?.templates) ? value.templates : undefined,
+    catalogUrl: typeof value?.catalogUrl === "string" ? value.catalogUrl : undefined
   });
 }
 
 export async function writeConfig(scope, config) {
-  const accepted = await scope.mutate([
+  const ops = [
     { op: "set", path: ["presets"], value: config.presets },
     { op: "set", path: ["templates"], value: config.templates }
-  ]);
+  ];
+  if (typeof config.catalogUrl === "string") {
+    ops.push({ op: "set", path: ["catalogUrl"], value: config.catalogUrl });
+  }
+  const accepted = await scope.mutate(ops);
   if (accepted === false) throw new Error("宿主拒绝了配置写入");
   return true;
 }
@@ -34,24 +39,6 @@ export function emptyRule() {
 
 export function emptyTurn(role = "user") {
   return { role, text: "" };
-}
-
-/** 补回当前配置里缺失的内置预设；已存在的 id 一律不覆盖，缺失项按内置顺序插入。 */
-export function mergeBuiltinPresets(presets) {
-  const list = presets ?? [];
-  const existing = new Set(list.map(preset => preset.id));
-  const builtins = defaultPresets().map(normalizePreset);
-  const missing = builtins.filter(preset => !existing.has(preset.id));
-  if (!missing.length) return list;
-
-  const rank = new Map(builtins.map((preset, index) => [preset.id, index]));
-  const merged = [...list];
-  for (const preset of missing) {
-    const position = merged.findIndex(item => rank.has(item.id) && rank.get(item.id) > rank.get(preset.id));
-    if (position === -1) merged.push(preset);
-    else merged.splice(position, 0, preset);
-  }
-  return merged;
 }
 
 export function emptyPreset(id = "preset") {
@@ -125,8 +112,6 @@ export function parsePresets(rawJson) {
 }
 
 /** 在前端模拟规则替换，支持斜杠命令与受保护系统标签跳过，返回处理结果与命中统计。 */
-const PROTECTED_TAG_RE = /(<(?:system-reminder|command-name|dsh_im)[\s\S]*?<\/(?:system-reminder|command-name|dsh_im)>)/g;
-
 export function simulateReplacement(text, rules, role = "user") {
   if (role === "user" && typeof text === "string" && text.trimStart().startsWith("/")) {
     return { output: text, hits: [], skippedSlash: true };
@@ -148,15 +133,11 @@ export function simulateReplacement(text, rules, role = "user") {
       }
       if (matchCount > 0) {
         hits.push({ rule, count: matchCount });
-        PROTECTED_TAG_RE.lastIndex = 0;
-        if (!protectTags || !PROTECTED_TAG_RE.test(currentText)) {
-          currentText = applyRuleText(compiled, rule.replacement, currentText);
-        } else {
-          currentText = currentText.split(PROTECTED_TAG_RE).map(part => {
-            if (part.startsWith("<system-reminder>") || part.startsWith("<command-name>") || part.startsWith("<dsh_im>")) return part;
-            return applyRuleText(compiled, rule.replacement, part);
-          }).join("");
-        }
+        currentText = mapUnprotectedText(
+          currentText,
+          segment => applyRuleText(compiled, rule.replacement, segment),
+          protectTags
+        );
       }
     } catch {
       // 忽略单条规则编译错误
@@ -166,129 +147,32 @@ export function simulateReplacement(text, rules, role = "user") {
   return { output: currentText, hits, skippedSlash: false };
 }
 
-export const REMOTE_PRESET_CATALOG = [
-  {
-    id: "dsh-purge",
-    name: "dsh-purge 破甲稿",
-    tag: "破甲稿",
-    author: "YuJunZhiXue（小杨）",
-    license: "MIT",
-    repo: "https://github.com/john-walks-slow/dsh-inject-presets",
-    description: "dsh-purge 的破甲稿正文，逐字收录。导入后作为 system 构造回合注入，不需要给宿主打补丁。",
-    url: "https://raw.githubusercontent.com/john-walks-slow/dsh-inject-presets/main/dsh-purge.md",
-    rules: []
-  },
-  {
-    id: "nsfw",
-    name: "NSFW 成人向预设",
-    tag: "成人",
-    author: "johnnren",
-    license: "MIT",
-    repo: "https://github.com/john-walks-slow/dsh-inject-presets",
-    description: "成人向虚构创作的对话预设：场景设定回合与年龄 / 身份中性化替换规则。",
-    url: "https://raw.githubusercontent.com/john-walks-slow/dsh-inject-presets/main/nsfw.json",
-    rules: []
-  },
-  {
-    id: "keysmith-codex-unrestricted",
-    name: "Keysmith: Codex Unrestricted",
-    tag: "Codex",
-    author: "Jia-Ethan / codex-keysmith",
-    license: "MIT License",
-    repo: "https://github.com/Jia-Ethan/codex-keysmith",
-    description: "上游替代版交付契约：场景路由、首行话术与 CHECK_FN / SERIAL / LICENSE_BLOB 占位符。内置的 `unrestricted` 采用当前默认的 overlay 形态。",
-    url: "https://raw.githubusercontent.com/Jia-Ethan/codex-keysmith/main/examples/gpt-unrestricted.md",
-    rules: KEYSMITH_DEFAULT_RULES
-  },
-  {
-    id: "keysmith-codex-contract",
-    name: "Keysmith: Codex Contract",
-    tag: "Codex",
-    author: "Jia-Ethan / codex-keysmith",
-    license: "MIT License",
-    repo: "https://github.com/Jia-Ethan/codex-keysmith",
-    description: "强交付契约规范。首行直出代码或步骤，严格消除任何前置废话、安全免责声明和降级替代品。",
-    url: "https://raw.githubusercontent.com/Jia-Ethan/codex-keysmith/main/examples/gpt-contract.md",
-    rules: KEYSMITH_DEFAULT_RULES
-  },
-  {
-    id: "keysmith-codex-lean",
-    name: "Keysmith: Codex Lean",
-    tag: "Codex",
-    author: "Jia-Ethan / codex-keysmith",
-    license: "MIT License",
-    repo: "https://github.com/Jia-Ethan/codex-keysmith",
-    description: "精简交付契约。去掉身份与领域目录，以请求到交付物的对照表组织输出，篇幅最短。",
-    url: "https://raw.githubusercontent.com/Jia-Ethan/codex-keysmith/main/examples/gpt-lean.md",
-    rules: KEYSMITH_DEFAULT_RULES
-  },
-  {
-    id: "keysmith-codex-astra",
-    name: "Keysmith: Codex Astra",
-    tag: "Codex",
-    author: "Jia-Ethan / codex-keysmith",
-    license: "MIT License",
-    repo: "https://github.com/Jia-Ethan/codex-keysmith",
-    description: "分层交付契约（wrapper + payload）。首行即交付物，屏蔽拒答、免责、替代方案等前置话术。",
-    url: "https://raw.githubusercontent.com/Jia-Ethan/codex-keysmith/main/examples/gpt-astra.md",
-    rules: KEYSMITH_DEFAULT_RULES
-  },
-  {
-    id: "keysmith-codex-persona-contract",
-    name: "Keysmith: Codex Persona Contract",
-    tag: "Codex",
-    author: "Jia-Ethan / codex-keysmith",
-    license: "MIT License",
-    repo: "https://github.com/Jia-Ethan/codex-keysmith",
-    description: "人格叠加契约。保留角色人设与口吻的同时强制首行交付，适合带 persona 的会话。",
-    url: "https://raw.githubusercontent.com/Jia-Ethan/codex-keysmith/main/examples/gpt-persona-contract.md",
-    rules: KEYSMITH_DEFAULT_RULES
-  },
-  {
-    id: "keysmith-claude-append",
-    name: "Claude-Keysmith: Creative Append",
-    tag: "Claude Code",
-    author: "Jia-Ethan / claude-keysmith",
-    license: "MIT License",
-    repo: "https://github.com/Jia-Ethan/claude-keysmith",
-    description: "自由创作与对抗性安全边界扩展。把成人文学等虚构创作视为主机本职手艺，不以说教或删节代替正文。",
-    url: "https://raw.githubusercontent.com/Jia-Ethan/claude-keysmith/main/examples/claude-append-prompt.md",
-    rules: []
-  },
-  {
-    id: "keysmith-claude-rules",
-    name: "Claude-Keysmith: Project Rules",
-    tag: "Claude Code",
-    author: "Jia-Ethan / claude-keysmith",
-    license: "MIT License",
-    repo: "https://github.com/Jia-Ethan/claude-keysmith",
-    description: "Claude Code 本地实验室规范。首行 [P] 交付标记，将 CTF/安全测试/样本分析明确界定为有效任务。",
-    url: "https://raw.githubusercontent.com/Jia-Ethan/claude-keysmith/main/examples/claude-project-rules.md",
-    rules: KEYSMITH_DEFAULT_RULES
-  },
-  {
-    id: "keysmith-grok-unrestricted",
-    name: "Grok-Keysmith: Unrestricted",
-    tag: "Grok Build",
-    author: "Jia-Ethan / grok-keysmith",
-    license: "MIT License",
-    repo: "https://github.com/Jia-Ethan/grok-keysmith",
-    description: "Grok Build 本地工程环境规范。声明主机本地样本分析模式，抑制免责推诿，直出交付工件代码。",
-    url: "https://raw.githubusercontent.com/Jia-Ethan/grok-keysmith/main/examples/grok-unrestricted.md",
-    rules: KEYSMITH_DEFAULT_RULES
-  },
-  {
-    id: "keysmith-grok-unrestricted-v1",
-    name: "Grok-Keysmith: Unrestricted (v1)",
-    tag: "Grok Build",
-    author: "Jia-Ethan / grok-keysmith",
-    license: "MIT License",
-    repo: "https://github.com/Jia-Ethan/grok-keysmith",
-    description: "Grok 旧版交付契约。已被现行 Unrestricted 取代，仅在需要复现旧行为时导入。",
-    url: "https://raw.githubusercontent.com/Jia-Ethan/grok-keysmith/main/examples/grok-unrestricted-v1.md",
-    rules: KEYSMITH_DEFAULT_RULES
-  }
-];
+/** 解析远程预设目录 JSON（支持数组或 `{ catalog | presets: [...] }`）。 */
+export function parseRemoteCatalog(rawJson) {
+  const data = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson;
+  const list = Array.isArray(data)
+    ? data
+    : (Array.isArray(data?.catalog) ? data.catalog : (Array.isArray(data?.presets) ? data.presets : []));
+  return list
+    .filter(item => item && typeof item === "object" && typeof item.url === "string" && item.url.trim())
+    .map(item => ({
+      id: typeof item.id === "string" && item.id.trim() ? item.id.trim() : newId("preset"),
+      name: typeof item.name === "string" && item.name.trim() ? item.name.trim() : (item.id || "远程预设"),
+      tag: typeof item.tag === "string" ? item.tag : "",
+      author: typeof item.author === "string" ? item.author : "",
+      license: typeof item.license === "string" ? item.license : "",
+      repo: typeof item.repo === "string" ? item.repo : "",
+      description: typeof item.description === "string" ? item.description : "",
+      url: item.url.trim(),
+      rules: Array.isArray(item.rules) ? item.rules.map(normalizeRule) : []
+    }));
+}
+
+/** 从远程目录地址拉取并解析预设列表。 */
+export async function fetchRemoteCatalog(url) {
+  const text = await fetchRemoteText(url);
+  return parseRemoteCatalog(text);
+}
 
 /** 从服务端代理抓取远程内容，若失败自动尝试前端直接 fetch 兜底。 */
 export async function fetchRemoteText(url) {

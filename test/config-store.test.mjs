@@ -6,11 +6,10 @@ import {
   cloneTemplate,
   parseKeysmithRules,
   parsePresets,
+  parseRemoteCatalog,
   simulateReplacement,
   emptyPreset,
   emptyRule,
-  mergeBuiltinPresets,
-  REMOTE_PRESET_CATALOG,
   assemblePresetFromRemote,
   writeConfig
 } from "../src/client/config-store.js";
@@ -48,12 +47,10 @@ test("config-store: cloneRule and clonePreset generate unique ids and copy suffi
   assert.equal(emptyPreset().systemPrompt, "");
 });
 
-test("config-store: mergeBuiltinPresets only adds missing ids in built-in order", () => {
-  const existing = [{ id: "authority", description: "custom" }, { id: "mine" }];
-  const merged = mergeBuiltinPresets(existing);
-  assert.deepEqual(merged.map(preset => preset.id), ["unrestricted", "authority", "mine"]);
-  assert.equal(merged[1].description, "custom");
-  assert.deepEqual(mergeBuiltinPresets(merged).map(preset => preset.id), merged.map(preset => preset.id));
+test("config-store: defaultPresets 与 defaultTemplates 默认为空，不强加硬编码预设", async () => {
+  const { defaultPresets, defaultTemplates } = await import("../src/schema.js");
+  assert.deepEqual(defaultPresets(), []);
+  assert.deepEqual(defaultTemplates(), []);
 });
 
 test("config-store: parseKeysmithRules supports single array and object wrapping", () => {
@@ -125,17 +122,18 @@ test("config-store: assemblePresetFromRemote parses markdown text into system tu
   assert.equal(preset.rules[0].replacement, "B");
 });
 
-test("config-store: 预设库把破甲稿与成人预设指向外置仓库", () => {
-  const purge = REMOTE_PRESET_CATALOG.find(item => item.id === "dsh-purge");
-  const nsfw = REMOTE_PRESET_CATALOG.find(item => item.id === "nsfw");
-  assert.ok(purge);
-  assert.ok(nsfw);
-  for (const meta of [purge, nsfw]) {
-    assert.match(meta.repo, /dsh-inject-presets/);
-    assert.match(meta.url, /^https:\/\/raw\.githubusercontent\.com\/john-walks-slow\/dsh-inject-presets\/main\//);
-  }
-  assert.match(purge.url, /dsh-purge\.md$/);
-  assert.match(nsfw.url, /nsfw\.json$/);
+test("config-store: parseRemoteCatalog 支持数组与对象包装并规范化条目", () => {
+  const catalog = parseRemoteCatalog(JSON.stringify({
+    catalog: [
+      { id: "sample", name: "示例预设", tag: "Tag", url: "https://example.com/sample.md", rules: [{ from: "A", to: "B" }] },
+      { id: "no-url", name: "缺少 url 会被忽略" }
+    ]
+  }));
+  assert.equal(catalog.length, 1);
+  assert.equal(catalog[0].id, "sample");
+  assert.equal(catalog[0].url, "https://example.com/sample.md");
+  assert.equal(catalog[0].rules[0].pattern, "A");
+  assert.equal(catalog[0].rules[0].replacement, "B");
 });
 
 test("config-store: 远端 JSON 按完整预设导入，不被当成纯文本", () => {
@@ -151,9 +149,9 @@ test("config-store: 远端 JSON 按完整预设导入，不被当成纯文本", 
   assert.equal(preset.rules.length, 1);
 });
 
-test("config-store: 破甲稿与成人预设都不在默认预设里，必须显式导入", async () => {
-  const { defaultPresets } = await import("../src/schema.js");
-  assert.deepEqual(defaultPresets().map(preset => preset.id), ["unrestricted", "authority"]);
+test("config-store: normalizeConfig 空配置返回空预设与空模板", async () => {
+  const { normalizeConfig } = await import("../src/schema.js");
+  assert.deepEqual(normalizeConfig({}), { presets: [], templates: [], catalogUrl: "" });
 });
 
 test("config-store: writeConfig 在宿主拒绝写入时抛错，接受时返回 true", async () => {

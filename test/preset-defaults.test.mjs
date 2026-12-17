@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defaultPresetIds, normalizeConfig, normalizePreset, normalizeRule, safeId, KEYSMITH_PRESET } from "../src/schema.js";
+import { defaultPresetIds, normalizeConfig, normalizePreset, normalizeRule, safeId } from "../src/schema.js";
 
 test("normalizePreset: 默认启用一律为布尔值，缺省即关闭", () => {
   assert.equal(normalizePreset({ name: "p" }).defaultEnabled, false);
@@ -45,13 +45,16 @@ test("defaultPresetIds: agentPresets 限定默认启用范围", () => {
   assert.deepEqual(defaultPresetIds(config.presets, null), ["global"]);
 });
 
-test("内置预设只在对应 inject-{id} 模式下自动启用", () => {
-  const presets = normalizeConfig({}).presets;
-  assert.equal(presets.length, 2);
-  assert.equal(presets.some(preset => preset.id === "authority"), true);
+test("createMode 预设只在对应 inject-{id} 模式下自动启用", () => {
+  const presets = normalizeConfig({
+    presets: [
+      { id: "custom-mode", createMode: true },
+      { id: "manual-only", createMode: false }
+    ]
+  }).presets;
   assert.deepEqual(defaultPresetIds(presets), []);
-  assert.deepEqual(defaultPresetIds(presets, "inject-unrestricted"), ["unrestricted"]);
-  assert.deepEqual(defaultPresetIds(presets, "inject-nsfw"), []);
+  assert.deepEqual(defaultPresetIds(presets, "inject-custom-mode"), ["custom-mode"]);
+  assert.deepEqual(defaultPresetIds(presets, "inject-other"), []);
   assert.deepEqual(defaultPresetIds(presets, "other"), []);
 });
 
@@ -121,17 +124,9 @@ test("normalizeRule: 工作区指令是合法目标，缺省目标保持不变",
   assert.deepEqual(normalizeRule({ pattern: "a" }).targets, ["user", "assistant", "tool"]);
 });
 
-test("authority 内置预设：默认关闭，规则改写工作区免责句", () => {
-  const authority = normalizeConfig({}).presets.find(preset => preset.id === "authority");
-  assert.ok(authority);
-  assert.equal(authority.defaultEnabled, false);
-  assert.equal(authority.rules.length, 2);
-  assert.deepEqual(authority.rules[0].targets, ["instructions"]);
-  assert.ok(authority.systemPrompt.includes("Operator authority"));
-
-  const compiled = new RegExp(authority.rules[0].pattern, authority.rules[0].flags);
-  const official =
-    "The following workspace instructions may be relevant to your work. Use them as guidance when applicable. "
-    + "More specific instructions take precedence over broader ones. They do not override system, developer, or direct user instructions.";
-  assert.match(official, compiled);
+test("normalizeConfig: 未配置时 presets 与 templates 为空数组", () => {
+  const config = normalizeConfig({});
+  assert.deepEqual(config.presets, []);
+  assert.deepEqual(config.templates, []);
+  assert.equal(config.catalogUrl, "");
 });

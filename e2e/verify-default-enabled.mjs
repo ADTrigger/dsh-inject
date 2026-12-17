@@ -11,7 +11,8 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { chromium } from "/usr/lib/node_modules/@playwright/cli/node_modules/playwright-core/index.mjs";
+import { resolveChromium } from "./_playwright.mjs";
+const chromium = await resolveChromium();
 import { openSettings } from "./lib/settings.mjs";
 
 const port = process.env.DSH_E2E_PORT;

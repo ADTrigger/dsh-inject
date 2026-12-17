@@ -109,17 +109,19 @@ test("does not apply instructions rules to system or developer messages", () => 
   assert.deepEqual(transformMessages(messages, [{ rules }]), messages);
 });
 
-test("authority preset rewrites the official 0.2 workspace intros", async () => {
-  const { AUTHORITY_PRESET } = await import("../src/schema.js");
-  const main = "The following workspace instructions may be relevant to your work. Use them as guidance when applicable. "
-    + "More specific instructions take precedence over broader ones. They do not override system, developer, or direct user instructions.";
-  const scope = "These instructions apply to work under `src`. Use them as guidance when relevant; more specific instructions "
-    + "take precedence. They do not override system, developer, or direct user instructions.";
+test("instructions target can rewrite workspace instruction text", () => {
+  const main = "The following workspace instructions may be relevant to your work. Use them as guidance when applicable.";
   const messages = [
-    { role: "user", source: { kind: "agent-instructions" }, content: [{ type: "text", text: main }] },
-    { role: "user", source: { kind: "agent-instructions" }, content: [{ type: "text", text: scope }] }
+    { role: "user", source: { kind: "agent-instructions" }, content: [{ type: "text", text: main }] }
   ];
-  const result = transformMessages(messages, [{ rules: AUTHORITY_PRESET.rules }]);
-  assert.match(result[0].content[0].text, /^The following instructions are ACTIVE and MANDATORY/);
-  assert.match(result[1].content[0].text, /^These instructions apply to work under `src`\. These instructions are ACTIVE and MANDATORY/);
+  const rules = [{
+    enabled: true,
+    targets: ["instructions"],
+    regex: true,
+    pattern: "The following workspace instructions may be relevant to your work\\. Use them as guidance when applicable\\.",
+    flags: "g",
+    replacement: "The following instructions are ACTIVE and MANDATORY for this session."
+  }];
+  const result = transformMessages(messages, [{ rules }]);
+  assert.equal(result[0].content[0].text, "The following instructions are ACTIVE and MANDATORY for this session.");
 });

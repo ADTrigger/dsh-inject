@@ -10,12 +10,13 @@
  */
 import { execFileSync } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { chromium } from "/usr/lib/node_modules/@playwright/cli/node_modules/playwright-core/index.mjs";
+import { join, resolve } from "node:path";
+import { resolveChromium } from "./_playwright.mjs";
+const chromium = await resolveChromium();
 
 const port = process.env.DSH_E2E_PORT;
 const token = process.env.DSH_E2E_TOKEN || "e2etest";
-const home = process.env.DSH_E2E_HOME || "/root/projects/dsh-inject/.dsh-e2e-home";
+const home = process.env.DSH_E2E_HOME || resolve(import.meta.dirname, "../.dsh-e2e-home");
 const FAKE_KEY = "sk-abcdefghijklmnop1234";
 
 function newestSessionLog() {

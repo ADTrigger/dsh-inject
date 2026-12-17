@@ -1,5 +1,6 @@
 /** 给手动保存 UI 截一张宣传图。 */
-import { chromium } from "/usr/lib/node_modules/@playwright/cli/node_modules/playwright-core/index.mjs";
+import { resolveChromium } from "./_playwright.mjs";
+const chromium = await resolveChromium();
 import { openSettings } from "./lib/settings.mjs";
 
 const port = process.env.DSH_E2E_PORT || "25415";

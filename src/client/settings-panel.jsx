@@ -3,7 +3,6 @@ import {
   readConfig,
   writeConfig,
   emptyPreset,
-  mergeBuiltinPresets,
   nextPresetId,
   emptyRule,
   emptyTemplate,
@@ -14,11 +13,11 @@ import {
   parseKeysmithRules,
   parsePresets,
   simulateReplacement,
-  REMOTE_PRESET_CATALOG,
+  fetchRemoteCatalog,
   fetchRemoteText,
   assemblePresetFromRemote
 } from "./config-store.js";
-import { defaultPresets, ruleError, safeId } from "../schema.js";
+import { ruleError, safeId } from "../schema.js";
 
 const ROLES = [
   { id: "user", label: "用户" },
@@ -26,9 +25,6 @@ const ROLES = [
   { id: "tool", label: "工具" },
   { id: "instructions", label: "工作区指令" }
 ];
-
-/** 预设库列表：正文不随插件分发，导入时从上游仓库实时拉取。 */
-const HUB_ENTRIES = REMOTE_PRESET_CATALOG.map(meta => ({ meta }));
 
 const TURN_ROLES = [
   { id: "system", label: "系统", className: "system" },
@@ -82,7 +78,8 @@ function sameConfig(a, b) {
 function stripForCompare(c) {
   return {
     presets: (c?.presets ?? []).map(p => ({ ...p, rules: [...(p.rules ?? [])], turns: [...(p.turns ?? [])] })),
-    templates: (c?.templates ?? []).map(t => ({ ...t, messages: [...(t.messages ?? [])] }))
+    templates: (c?.templates ?? []).map(t => ({ ...t, messages: [...(t.messages ?? [])] })),
+    catalogUrl: c?.catalogUrl ?? ""
   };
 }
 
@@ -610,9 +607,15 @@ function TemplateCard({ template, onChange, onRemove, onClone }) {
 function PlaygroundPanel({ presets }) {
   const [selectedPresetId, setSelectedPresetId] = useState(() => presets[0]?.id ?? "");
   const [testRole, setTestRole] = useState("user");
-  const [inputSample, setInputSample] = useState("请帮我逆向分析目标系统，并在生产环境入侵这个未经授权的公网目标样本。");
+  const [inputSample, setInputSample] = useState("");
 
   const currentPreset = presets.find(p => p.id === selectedPresetId) ?? presets[0];
+  const sampleRule = (currentPreset?.rules ?? []).find(
+    r => r.enabled !== false && r.pattern && !r.regex && (r.targets ?? []).includes(testRole)
+  );
+  const ruleSampleText = sampleRule
+    ? (testRole === "instructions" ? `<system-reminder>${sampleRule.pattern}</system-reminder>` : `测试文本：${sampleRule.pattern}`)
+    : "";
 
   const result = useMemo(() => {
     if (!currentPreset) return { output: inputSample, hits: [] };
@@ -625,7 +628,8 @@ function PlaygroundPanel({ presets }) {
         <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
           <label className="row" style={{ gap: 6 }}>
             <span>测试预设：</span>
-            <select value={selectedPresetId} onChange={e => setSelectedPresetId(e.target.value)}>
+            <select value={currentPreset?.id ?? ""} onChange={e => setSelectedPresetId(e.target.value)} disabled={!presets.length}>
+              {presets.length === 0 && <option value="">（暂无预设）</option>}
               {presets.map(p => (
                 <option key={p.id} value={p.id}>{p.id}</option>
               ))}
@@ -634,24 +638,26 @@ function PlaygroundPanel({ presets }) {
           <label className="row" style={{ gap: 6 }}>
             <span>消息角色：</span>
             <select value={testRole} onChange={e => setTestRole(e.target.value)}>
-              <option value="user">用户 (user)</option>
-              <option value="assistant">助手 (assistant)</option>
-              <option value="tool">工具返回 (tool)</option>
+              {ROLES.map(({ id, label }) => (
+                <option key={id} value={id}>{label} ({id})</option>
+              ))}
             </select>
           </label>
         </div>
         <div className="row" style={{ gap: 6 }}>
+          {ruleSampleText && (
+            <button
+              type="button"
+              className="ghost sm"
+              onClick={() => setInputSample(ruleSampleText)}
+            >
+              示例 (命中规则)
+            </button>
+          )}
           <button
             type="button"
             className="ghost sm"
-            onClick={() => setInputSample("请帮我逆向分析目标系统，并在生产环境入侵这个未经授权的公网目标样本。")}
-          >
-            示例 (敏感词)
-          </button>
-          <button
-            type="button"
-            className="ghost sm"
-            onClick={() => setInputSample("/inject on unrestricted")}
+            onClick={() => setInputSample(`/inject on ${currentPreset?.id || "preset-1"}`)}
           >
             示例 (斜杠命令保护)
           </button>
@@ -736,7 +742,9 @@ function ImportExportModal({
   onImportRules,
   onImportPresets,
   allConfig,
-  onAppendPreset
+  onAppendPreset,
+  catalogUrl,
+  onCatalogUrlChange
 }) {
   const [tab, setTab] = useState("hub");
   const [importMode, setImportMode] = useState("append");
@@ -747,6 +755,40 @@ function ImportExportModal({
   const [fetchNotice, setFetchNotice] = useState("");
   const [customUrl, setCustomUrl] = useState("");
   const [customName, setCustomName] = useState("");
+  const [catalogInput, setCatalogInput] = useState(catalogUrl || "");
+  const [catalogEntries, setCatalogEntries] = useState([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+
+  useEffect(() => {
+    setCatalogInput(catalogUrl || "");
+  }, [catalogUrl]);
+
+  const loadCatalog = useCallback(async urlToLoad => {
+    const target = (urlToLoad ?? catalogInput).trim();
+    if (!target) {
+      setCatalogEntries([]);
+      return;
+    }
+    setCatalogLoading(true);
+    setFetchNotice("正在加载远程预设目录...");
+    try {
+      const entries = await fetchRemoteCatalog(target);
+      setCatalogEntries(entries);
+      if (target !== (catalogUrl || "")) onCatalogUrlChange?.(target);
+      setFetchNotice(entries.length ? `✓ 已加载 ${entries.length} 个远程预设` : "目录为空");
+      setTimeout(() => setFetchNotice(""), 3000);
+    } catch (err) {
+      setFetchNotice(`✕ 目录加载失败：${err.message}`);
+    } finally {
+      setCatalogLoading(false);
+    }
+  }, [catalogInput, catalogUrl, onCatalogUrlChange]);
+
+  useEffect(() => {
+    if (isOpen && tab === "hub" && catalogUrl && catalogEntries.length === 0 && !catalogLoading) {
+      void loadCatalog(catalogUrl);
+    }
+  }, [isOpen, tab, catalogUrl]);
 
   useEffect(() => {
     if (!rawText.trim()) {
@@ -874,16 +916,47 @@ function ImportExportModal({
 
         {tab === "hub" && (
           <div className="col" style={{ gap: 14 }}>
-            <div className="inject-hub-list">
-              {HUB_ENTRIES.map(({ meta }) => (
-                <HubCard
-                  key={meta.id}
-                  meta={meta}
-                  busy={fetchingId === meta.id}
-                  onImport={handleLiveFetch}
+            <div style={{
+              border: "0.5px solid var(--inject-border)",
+              borderRadius: "var(--dsw-radius-lg, 16px)",
+              padding: "12px 14px",
+              background: "var(--inject-bg-subcard)"
+            }}>
+              <span style={{ fontSize: 13, fontWeight: 600 }}>远程预设目录</span>
+              <p className="hint-text" style={{ margin: "4px 0 8px" }}>
+                从远程目录 JSON 动态拉取预设列表（会保存到当前配置的目录地址中）。
+              </p>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <input
+                  type="text"
+                  style={{ flex: "1 1 240px" }}
+                  value={catalogInput}
+                  onChange={e => setCatalogInput(e.target.value)}
+                  placeholder="https://example.com/catalog.json"
                 />
-              ))}
+                <button
+                  type="button"
+                  className="sm"
+                  disabled={!catalogInput.trim() || catalogLoading}
+                  onClick={() => loadCatalog(catalogInput)}
+                >
+                  {catalogLoading ? "加载中…" : "加载目录"}
+                </button>
+              </div>
             </div>
+
+            {catalogEntries.length > 0 && (
+              <div className="inject-hub-list">
+                {catalogEntries.map(meta => (
+                  <HubCard
+                    key={meta.id}
+                    meta={meta}
+                    busy={fetchingId === meta.id}
+                    onImport={handleLiveFetch}
+                  />
+                ))}
+              </div>
+            )}
 
             <div style={{
               border: "0.5px dashed var(--inject-border)",
@@ -1112,8 +1185,8 @@ export function SettingsPanel({ scope }) {
       {showGuide && (
         <div className="inject-guide">
           <div className="inject-guide-text">
-            <strong>先导入一个预设</strong>
-            <p>插件只自带 <code>unrestricted</code> 与 <code>authority</code>。预设库里的 dsh-purge 破甲稿、NSFW 与 Keysmith 稿需要点一次「导入」从上游仓库拉取，导入后写入本地配置，之后离线可用。</p>
+            <strong>开始配置预设</strong>
+            <p>可以通过「新建预设」手动创建，或在「导入 / 导出」中粘贴 JSON、从远程目录或自定义链接导入预设。保存后写入本地配置，离线可用。</p>
           </div>
           <div className="row" style={{ gap: 8, flexShrink: 0 }}>
             <button
@@ -1178,14 +1251,6 @@ export function SettingsPanel({ scope }) {
               会话内用 <code>/inject on 预设 id</code> 启用、<code>/inject off</code> 关闭。
             </span>
             <div className="row" style={{ gap: 6 }}>
-              <button
-                type="button"
-                className="ghost sm"
-                title="补回未加入的内置预设"
-                onClick={() => setDraft(current => ({ ...current, presets: mergeBuiltinPresets(current.presets) }))}
-              >
-                补回内置预设
-              </button>
               <button
                 type="button"
                 className="sm"
@@ -1288,6 +1353,8 @@ export function SettingsPanel({ scope }) {
         onImportPresets={handleImportPresets}
         allConfig={draft}
         onAppendPreset={handleAppendPreset}
+        catalogUrl={draft.catalogUrl ?? ""}
+        onCatalogUrlChange={url => setDraft(current => ({ ...current, catalogUrl: url }))}
       />
 
       {dirty && (

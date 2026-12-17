@@ -4,7 +4,8 @@
  * 输入栏不应有任何本插件的常驻按钮；dialog 由命令驱动。
  * 读 DSH_E2E_PORT / DSH_E2E_TOKEN。
  */
-import { chromium } from "/usr/lib/node_modules/@playwright/cli/node_modules/playwright-core/index.mjs";
+import { resolveChromium } from "./_playwright.mjs";
+const chromium = await resolveChromium();
 
 const port = process.env.DSH_E2E_PORT;
 const token = process.env.DSH_E2E_TOKEN || "e2etest";

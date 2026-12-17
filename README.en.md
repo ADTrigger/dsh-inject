@@ -17,17 +17,11 @@ Every injection leaves a collapsible record line in the conversation describing 
 
 ## Installation
 
-Install the prebuilt tarball (recommended, no local build):
-
 ```bash
-dsh plugin --profile web add https://github.com/john-walks-slow/dsh-inject/releases/latest/download/dsh-inject.tgz
+dsh plugin --profile web add github:ADTrigger/dsh-inject
 ```
 
-Or install from source:
-
-```bash
-dsh plugin --profile web add github:john-walks-slow/dsh-inject
-```
+When installing from the GitHub source, `prepare` runs `npm run build` to generate `lib/`; if DSH asks you to allow build scripts, approve and retry.
 
 > **About npm**: npm classified the preset prompt text inside the package as malware; the account is suspended and an appeal is in progress, so GitHub is the only install channel for now.
 

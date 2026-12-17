@@ -6,7 +6,8 @@
  *  4. 再次修改 → 点「放弃修改」 → 状态回到「已保存」
  *  5. 关闭页面重新进 → 配置是新保存的值
  */
-import { chromium } from "/usr/lib/node_modules/@playwright/cli/node_modules/playwright-core/index.mjs";
+import { resolveChromium } from "./_playwright.mjs";
+const chromium = await resolveChromium();
 import { openSettings } from "./lib/settings.mjs";
 
 const port = process.env.DSH_E2E_PORT || "37971";

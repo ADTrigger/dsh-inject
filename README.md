@@ -17,17 +17,11 @@
 
 ## 安装
 
-用预构建包安装（推荐，无需本地构建）：
-
 ```bash
-dsh plugin --profile web add https://github.com/john-walks-slow/dsh-inject/releases/latest/download/dsh-inject.tgz
+dsh plugin --profile web add github:ADTrigger/dsh-inject
 ```
 
-或从源码安装：
-
-```bash
-dsh plugin --profile web add github:john-walks-slow/dsh-inject
-```
+从 GitHub 源码安装时，`prepare` 会执行 `npm run build` 生成 `lib/`；若 DSH 提示需要允许构建脚本，按提示允许并重试即可。
 
 > **关于 npm**：npm 把包内的预设提示词判成了恶意内容，当前账号已经被冻结，正在申诉中，期间只能从 GitHub 安装。
 

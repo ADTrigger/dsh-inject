@@ -3,7 +3,8 @@
  * 读 DSH_E2E_PORT / DSH_E2E_TOKEN。
  */
 import { mkdir } from "node:fs/promises";
-import { chromium } from "/usr/lib/node_modules/@playwright/cli/node_modules/playwright-core/index.mjs";
+import { resolveChromium } from "./_playwright.mjs";
+const chromium = await resolveChromium();
 import { openSettings } from "./lib/settings.mjs";
 
 const port = process.env.DSH_E2E_PORT;

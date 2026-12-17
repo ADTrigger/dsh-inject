@@ -21,11 +21,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/john-walks-slow/dsh-inject.git"
+    "url": "git+https://github.com/ADTrigger/dsh-inject.git"
   },
-  "homepage": "https://github.com/john-walks-slow/dsh-inject#readme",
+  "homepage": "https://github.com/ADTrigger/dsh-inject#readme",
   "bugs": {
-    "url": "https://github.com/john-walks-slow/dsh-inject/issues"
+    "url": "https://github.com/ADTrigger/dsh-inject/issues"
   },
   "keywords": [
     "dsh",
@@ -58,7 +58,7 @@
     "e2e:shots": "dsh-e2e run e2e/screenshot-inject.mjs",
     "prepare": "npm run build",
     "prepublishOnly": "npm test",
-    "release": "npm run test && npm version patch && npm pack --pack-destination /tmp"
+    "release": "npm run test && npm version patch"
   },
   "dsh": {
     "bundle": {

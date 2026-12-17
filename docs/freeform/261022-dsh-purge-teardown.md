@@ -387,7 +387,7 @@ models: ["deepseek-v4", "gpt-5.2"]  // 空 = 所有模型
 - [helm-d](https://github.com/ADWMC/helm-d)
 - [dsh-preset-plus](https://github.com/Rain-kl/dsh-preset-plus)
 - [dsh-pojia-mode](https://github.com/z91772524-ai/dsh-pojia-mode)
-- [dsh-inject](https://github.com/john-walks-slow/dsh-inject)
+- [dsh-inject](https://github.com/ADTrigger/dsh-inject)
 - 上游 issue #19（公开提示词效果衰减）、#27（作者考虑删除提示词）、#75（会话级注入被拒）、#59 / #63 / #71 / #91（典型故障）
 
 ---
