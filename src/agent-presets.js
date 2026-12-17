@@ -47,7 +47,13 @@ export function injectModePlugins(plugins) {
   const persona = { id: "persona", name: PERSONA_PLUGIN, config: { prefix: "", complete: false } };
   const index = rows.findIndex(row => row?.name === PERSONA_PLUGIN);
   if (index === -1) rows.unshift(persona);
-  else rows[index] = { ...rows[index], config: { ...persona.config } };
+  else {
+    const row = rows[index];
+    rows[index] = {
+      ...row,
+      config: { ...(row.config ?? {}), prefix: "", complete: false }
+    };
+  }
   return rows;
 }
 

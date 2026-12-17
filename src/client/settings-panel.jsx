@@ -317,6 +317,23 @@ function TurnsEditor({ turns, onChange }) {
   );
 }
 
+function FoldChevron({ open }) {
+  return (
+    <svg
+      className={`preset-toggle-icon ${open ? "open" : ""}`}
+      viewBox="0 0 16 16"
+      width="12"
+      height="12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      aria-hidden="true"
+    >
+      <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function PresetCard({ preset, takenIds, onChange, onRemove, onClone, onExport, onOpenImport, defaultOpen = false }) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
   const [searchQuery, setSearchQuery] = useState("");
@@ -362,8 +379,8 @@ function PresetCard({ preset, takenIds, onChange, onRemove, onClone, onExport, o
       <div className="preset-head-bar" onClick={() => setIsOpen(!isOpen)}>
         <div className="col grow" style={{ gap: 8 }}>
           <div className="preset-head-row">
-            <div className="row" style={{ gap: 10, flex: "1 1 auto" }}>
-              <span className={`preset-toggle-icon ${isOpen ? "open" : ""}`}>▶</span>
+            <div className="row" style={{ gap: 10, flex: "1 1 auto", minWidth: 0 }}>
+              <FoldChevron open={isOpen} />
               <div className="preset-head-title">
                 <span>{preset.id || "未命名预设"}</span>
                 {preset.createMode && (
@@ -371,7 +388,7 @@ function PresetCard({ preset, takenIds, onChange, onRemove, onClone, onExport, o
                     模式: inject-{preset.id}
                   </span>
                 )}
-                <span className="inject-badge" style={{ fontWeight: 500 }}>
+                <span className="preset-head-meta">
                   {rules.length} 条替换规则 ({activeCount} 启用) · {turns.length} 个构造回合
                   {preset.systemPrompt?.trim() ? " · 1 系统段" : ""}
                 </span>
@@ -521,7 +538,7 @@ function PresetCard({ preset, takenIds, onChange, onRemove, onClone, onExport, o
               <button type="button" className="sm" onClick={() => onOpenImport(preset)}>
                 导入规则
               </button>
-              <button type="button" className="primary sm" onClick={() => patch({ rules: [...rules, emptyRule()] })}>
+              <button type="button" className="sm" onClick={() => patch({ rules: [...rules, emptyRule()] })}>
                 ＋ 添加规则
               </button>
             </div>
@@ -818,7 +835,7 @@ function ImportExportModal({
           <button type="button" className="ghost" onClick={onClose}>✕</button>
         </div>
 
-        <div className="inject-tabs">
+        <div className="inject-tabs" style={{ marginBottom: 14 }}>
           <button
             type="button"
             className={`inject-tab-btn ${tab === "hub" ? "active" : ""}`}
@@ -869,10 +886,10 @@ function ImportExportModal({
             </div>
 
             <div style={{
-              border: "1px dashed var(--inject-border)",
-              borderRadius: 8,
-              padding: 12,
-              background: "var(--inject-bg-card)"
+              border: "0.5px dashed var(--inject-border)",
+              borderRadius: "var(--dsw-radius-lg, 16px)",
+              padding: "12px 14px",
+              background: "var(--inject-bg-subcard)"
             }}>
               <span style={{ fontSize: 13, fontWeight: 600 }}>自定义链接导入</span>
               <p className="hint-text" style={{ margin: "4px 0 8px" }}>
@@ -1008,6 +1025,8 @@ export function SettingsPanel({ scope }) {
 
   const presets = draft.presets ?? [];
   const templates = draft.templates ?? [];
+  const totalRules = presets.reduce((sum, p) => sum + (p.rules?.length ?? 0), 0);
+  const modeCount = presets.filter(p => p.createMode).length;
 
   const idProblem = useMemo(() => {
     const seen = new Set();
@@ -1069,22 +1088,32 @@ export function SettingsPanel({ scope }) {
   }, [dirty]);
 
   return (
-    <section className="dsh-inject" style={{ padding: "16px 8px", maxWidth: 960 }}>
-      <div className="inject-header">
-        <div className="inject-title-group">
-          <h2 className="inject-main-title" style={{ margin: 0 }}>dsh-inject</h2>
-          <p className="inject-desc">
-            请求侧替换规则与构造回合注入，不改历史记录；兼容 Keysmith 规则。
-          </p>
+    <section className="dsh-inject">
+      <div className="inject-header-card">
+        <div className="inject-title-row">
+          <div className="inject-title-left">
+            <h2 className="inject-main-title">dsh-inject</h2>
+            <div className="inject-header-pills">
+              <button
+                type="button"
+                className="inject-pill-btn"
+                onClick={() => setModalState({ open: true, targetPreset: null })}
+              >
+                导入 / 导出
+              </button>
+            </div>
+          </div>
         </div>
-
+        <p className="inject-desc">
+          请求侧替换规则与构造回合注入，不改历史记录；兼容 Keysmith 规则。
+        </p>
       </div>
 
       {showGuide && (
         <div className="inject-guide">
           <div className="inject-guide-text">
             <strong>先导入一个预设</strong>
-            <p>插件只自带 `unrestricted` 与 `authority`。预设库里的 dsh-purge 破甲稿、NSFW 与 Keysmith 稿需要点一次「导入」从上游仓库拉取，导入后写入本地配置，之后离线可用。</p>
+            <p>插件只自带 <code>unrestricted</code> 与 <code>authority</code>。预设库里的 dsh-purge 破甲稿、NSFW 与 Keysmith 稿需要点一次「导入」从上游仓库拉取，导入后写入本地配置，之后离线可用。</p>
           </div>
           <div className="row" style={{ gap: 8, flexShrink: 0 }}>
             <button
@@ -1125,19 +1154,27 @@ export function SettingsPanel({ scope }) {
             <span>规则测试沙盒</span>
           </button>
         </div>
-        <button
-          type="button"
-          className="primary sm"
-          onClick={() => setModalState({ open: true, targetPreset: null })}
-        >
-          导入 / 导出
-        </button>
+      </div>
+
+      <div className="inject-summary">
+        <div className="inject-stat">
+          <strong>{presets.length}</strong> 个预设
+        </div>
+        <div className="inject-stat">
+          <strong>{totalRules}</strong> 条替换规则
+        </div>
+        <div className="inject-stat">
+          <strong>{modeCount}</strong> 个已创建模式
+        </div>
+        <div className="inject-stat">
+          <strong>{templates.length}</strong> 个构造模板
+        </div>
       </div>
 
       {activeTab === "presets" && (
-        <div className="col" style={{ gap: 12 }}>
-          <div className="row" style={{ justifyContent: "space-between", marginBottom: 4 }}>
-            <span className="hint-text">
+        <div className="col" style={{ gap: 10 }}>
+          <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+            <span className="hint-text" style={{ margin: 0 }}>
               会话内用 <code>/inject on 预设 id</code> 启用、<code>/inject off</code> 关闭。
             </span>
             <div className="row" style={{ gap: 6 }}>
@@ -1151,7 +1188,7 @@ export function SettingsPanel({ scope }) {
               </button>
               <button
                 type="button"
-                className="primary sm"
+                className="sm"
                 onClick={() => setDraft(current => ({ ...current, presets: [...current.presets, emptyPreset(nextPresetId(current.presets))] }))}
               >
                 ＋ 新建预设
@@ -1160,7 +1197,7 @@ export function SettingsPanel({ scope }) {
           </div>
 
           {presets.length === 0 && (
-            <div className="card" style={{ textAlign: "center", padding: "30px 16px" }}>
+            <div className="inject-empty-card">
               <p style={{ margin: 0, color: "var(--inject-text-secondary)" }}>当前尚未配置任何预设。</p>
               <div className="row" style={{ justifyContent: "center", gap: 10, marginTop: 12 }}>
                 <button
@@ -1202,14 +1239,14 @@ export function SettingsPanel({ scope }) {
       )}
 
       {activeTab === "templates" && (
-        <div className="col" style={{ gap: 12 }}>
-          <div className="row" style={{ justifyContent: "space-between", marginBottom: 4 }}>
-            <span className="hint-text">
-              模板供 /inject-turn 与聊天输入框浮层载入。
+        <div className="col" style={{ gap: 10 }}>
+          <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+            <span className="hint-text" style={{ margin: 0 }}>
+              模板供 <code>/inject-turn</code> 与聊天输入框浮层载入。
             </span>
             <button
               type="button"
-              className="primary sm"
+              className="sm"
               onClick={() => setDraft(current => ({ ...current, templates: [...current.templates, emptyTemplate()] }))}
             >
               ＋ 新建模板
@@ -1217,7 +1254,7 @@ export function SettingsPanel({ scope }) {
           </div>
 
           {templates.length === 0 && (
-            <div className="card" style={{ textAlign: "center", padding: "24px 16px" }}>
+            <div className="inject-empty-card">
               <p style={{ margin: 0, color: "var(--inject-text-secondary)" }}>暂无构造模板。</p>
             </div>
           )}

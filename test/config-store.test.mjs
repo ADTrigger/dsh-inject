@@ -11,7 +11,8 @@ import {
   emptyRule,
   mergeBuiltinPresets,
   REMOTE_PRESET_CATALOG,
-  assemblePresetFromRemote
+  assemblePresetFromRemote,
+  writeConfig
 } from "../src/client/config-store.js";
 
 test("config-store: cloneRule and clonePreset generate unique ids and copy suffixes", () => {
@@ -153,4 +154,22 @@ test("config-store: 远端 JSON 按完整预设导入，不被当成纯文本", 
 test("config-store: 破甲稿与成人预设都不在默认预设里，必须显式导入", async () => {
   const { defaultPresets } = await import("../src/schema.js");
   assert.deepEqual(defaultPresets().map(preset => preset.id), ["unrestricted", "authority"]);
+});
+
+test("config-store: writeConfig 在宿主拒绝写入时抛错，接受时返回 true", async () => {
+  const ops = [];
+  const refusing = {
+    mutate: async next => {
+      ops.push(...next);
+      return false;
+    }
+  };
+  await assert.rejects(
+    () => writeConfig(refusing, { presets: [], templates: [] }),
+    /宿主拒绝了配置写入/
+  );
+  assert.deepEqual(ops.map(op => op.path[0]), ["presets", "templates"]);
+
+  const accepting = { mutate: async () => true };
+  assert.equal(await writeConfig(accepting, { presets: [], templates: [] }), true);
 });

@@ -27,14 +27,14 @@ async function submitTurns(sessionId, turns) {
 function TurnRows({ turns, onChange, firstField }) {
   const patch = (index, values) => onChange(turns.map((turn, i) => i === index ? { ...turn, ...values } : turn));
   return <div className="col">
-    {turns.map((turn, index) => <div className="row" key={index}>
+    {turns.map((turn, index) => <div className="row" key={index} style={{ alignItems: "flex-start" }}>
       <select value={turn.role} onChange={event => patch(index, { role: event.target.value })}>
         {TURN_ROLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
-      <textarea ref={index === 0 ? firstField : undefined} value={turn.text} placeholder="这条消息的内容" onChange={event => patch(index, { text: event.target.value })} />
-      <button type="button" className="ghost" onClick={() => onChange(turns.filter((_, i) => i !== index))}>删除</button>
+      <textarea className="grow" style={{ minHeight: 56 }} ref={index === 0 ? firstField : undefined} value={turn.text} placeholder="这条消息的内容" onChange={event => patch(index, { text: event.target.value })} />
+      <button type="button" className="ghost sm" onClick={() => onChange(turns.filter((_, i) => i !== index))}>删除</button>
     </div>)}
-    <div><button type="button" onClick={() => onChange([...turns, emptyTurn()])}>＋ 添加消息</button></div>
+    <div><button type="button" className="sm" onClick={() => onChange([...turns, emptyTurn()])}>＋ 添加消息</button></div>
   </div>;
 }
 
@@ -113,9 +113,9 @@ export function InjectDialog({ sessionId, scope, onClose }) {
   return createPortal(
     <div className="dsh-inject dsh-inject-mask" role="presentation" onClick={event => event.target === event.currentTarget && onClose()}>
       <div className="dsh-inject-modal" role="dialog" aria-label="插入构造回合">
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <strong>插入构造回合</strong>
-          <button type="button" className="ghost" onClick={onClose}>关闭</button>
+        <div className="row" style={{ justifyContent: "space-between", marginBottom: 4 }}>
+          <strong style={{ fontSize: 16 }}>插入构造回合</strong>
+          <button type="button" className="ghost sm" onClick={onClose}>关闭</button>
         </div>
         <p className="hint">只进入模型请求，不改写会话记录；确认后会话里会留一条注入记录。</p>
 

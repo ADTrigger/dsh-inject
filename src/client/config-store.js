@@ -15,11 +15,13 @@ export function readConfig(scope) {
   });
 }
 
-export function writeConfig(scope, config) {
-  return scope.mutate([
+export async function writeConfig(scope, config) {
+  const accepted = await scope.mutate([
     { op: "set", path: ["presets"], value: config.presets },
     { op: "set", path: ["templates"], value: config.templates }
   ]);
+  if (accepted === false) throw new Error("宿主拒绝了配置写入");
+  return true;
 }
 
 export function newId(prefix) {

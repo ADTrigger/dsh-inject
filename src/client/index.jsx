@@ -22,7 +22,7 @@ const COMMAND = "inject-turn";
 export const inject = ["slots", "configForms", "commandUi"];
 
 export function apply(ctx) {
-  injectStyles();
+  ctx.effect(() => injectStyles());
   const scope = ctx.configForms.get(ENTRY_ID);
   const dialogs = createDialogStore();
 

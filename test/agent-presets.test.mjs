@@ -77,6 +77,20 @@ test("injectModePlugins: standard 缺 persona 行时补一行空身份", () => {
   assert.equal(rows[1].id, "tool-fs");
 });
 
+test("injectModePlugins: 清空身份时保留 persona 的其它配置字段", () => {
+  const rows = injectModePlugins([{
+    id: "persona",
+    name: "@deepseek-ai/dsh-persona",
+    config: { prefix: "identity", suffix: "tail", includeRuntimeContext: false }
+  }]);
+  assert.deepEqual(rows[0].config, {
+    prefix: "",
+    complete: false,
+    suffix: "tail",
+    includeRuntimeContext: false
+  });
+});
+
 test("createAgentPresetDefinition: 缺组合时显式报错", () => {
   assert.throws(() => createAgentPresetDefinition({ id: "my-preset" }, null), /standard/);
   assert.throws(() => createAgentPresetDefinition({ id: "my-preset" }, []), /standard/);

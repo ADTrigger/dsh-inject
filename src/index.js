@@ -7,7 +7,7 @@ import { mirrorUrl } from "./remote-url.js";
 import { templateToMessages, transformMessages } from "./transform.js";
 
 export const name = "dsh-inject";
-export const inject = ["agents", "llm", "commands", "settings", "sessionProjections", "loader"];
+export const inject = ["agents", "llm", "commands", "settings", "loader"];
 export const Config = z.object({
   presets: z.array(z.any()).default([]).volatile(),
   templates: z.array(z.any()).default([]).volatile()
@@ -63,19 +63,18 @@ function routeOf(value) {
 /**
  * agent 当前将要使用的 provider/model。
  *
- * `agent.options` 只是创建时的快照；运行中切换模型走 `modelSelection` 投影与
- * 请求头，所以按「待生效选择 → 上一次请求头 → 创建快照」的顺序取。
+ * `agent.options` 只是创建时的快照；运行中切换模型由 `agent.model` 持久化。
+ * 按「当前选择（含待生效）→ 上一次请求头 → 创建快照」的顺序取。
  */
-function routeForAgent(ctx, agent) {
+function routeForAgent(ctx, agent, session = agent?.session) {
   try {
-    const pending = ctx.sessionProjections?.stateOf?.(agent?.session, "modelSelection")?.pending;
-    const picked = routeOf(pending);
-    if (picked.model) return picked;
+    const current = routeOf(agent?.model?.current?.());
+    if (current.model) return current;
   } catch {
-    // 投影未注册时退回请求头。
+    // 非标准 Agent 或模型服务缺席时退回请求头。
   }
   try {
-    const logged = routeOf(agent?.session?.requestHeader?.()?.config);
+    const logged = routeOf(session?.requestHeader?.()?.config);
     if (logged.model) return logged;
   } catch {
     // 无请求头时退回创建快照。
@@ -100,8 +99,13 @@ function matchPresets(config, ids) {
  */
 function agentPresetOf(ctx, session) {
   if (session === undefined || session === null) return null;
-  const current = ctx.sessionProjections.stateOf(session, "agentPreset");
-  if (typeof current === "string" && current.length > 0) return current;
+  try {
+    const service = typeof ctx.get === "function" ? ctx.get("agentPresets") : ctx.agentPresets;
+    const current = service?.presetForSession?.(session);
+    if (typeof current === "string" && current.length > 0) return current;
+  } catch {
+    // agentPresets 服务未组合或投影不可用时退回创建时快照。
+  }
   const header = session.header?.agentPreset;
   return typeof header === "string" && header.length > 0 ? header : null;
 }
@@ -113,8 +117,8 @@ function currentAgentPresetId(ctx, id) {
 }
 
 /** 该会话当前生效的预设：默认启用项叠加会话内显式开关。 */
-function activePresets(ctx, config, id, route = {}) {
-  const defaults = defaultPresetIds(config.presets, currentAgentPresetId(ctx, id), route.model, route.provider);
+function activePresets(ctx, config, id, route = {}, agentPresetId = currentAgentPresetId(ctx, id)) {
+  const defaults = defaultPresetIds(config.presets, agentPresetId, route.model, route.provider);
   const active = new Set(sessions.activeIds(id, defaults));
   return config.presets.filter(preset => active.has(preset.id));
 }
@@ -127,10 +131,18 @@ export function systemSectionText(presets) {
     .join("\n\n");
 }
 
-function systemSectionForAgent(ctx, config, agent) {
-  if (!agent?.session?.id) return "";
+function systemSectionForContext(ctx, config, context) {
+  const agent = context?.agent;
+  const session = context?.session ?? agent?.session;
+  if (!session?.id) return "";
   try {
-    return systemSectionText(activePresets(ctx, config, sessionKey(agent), routeForAgent(ctx, agent)));
+    return systemSectionText(activePresets(
+      ctx,
+      config,
+      String(session.id),
+      routeForAgent(ctx, agent, session),
+      agentPresetOf(ctx, session)
+    ));
   } catch {
     return "";
   }
@@ -276,13 +288,9 @@ function writeJson(res, status, payload) {
   res.end(body);
 }
 
-/**
- * 只接受通过 Connection 信任校验的请求：`admit` 统一做 Host/Origin 检查与
- * 浏览器鉴权，避免裸路由被跨站或未授权的请求投递上下文。
- */
-function admitRequest(connection, req) {
-  const admission = connection.admit({ headers: req.headers });
-  return admission.rejection ? { rejection: admission.rejection } : {};
+/** 只允许 Host 的 owner Peer 调用注入与远程拉取路由。 */
+function isOwnerPeer(peer) {
+  return peer?.principal?.kind === "owner";
 }
 
 /**
@@ -308,7 +316,7 @@ export function apply(ctx, rawConfig = {}) {
       name: "dsh-inject",
       order: 5100,
       interpolate: false,
-      text: context => systemSectionForAgent(ctx, readConfig(rawConfig), context?.agent)
+      text: context => systemSectionForContext(ctx, readConfig(rawConfig), context)
     }));
   });
   ctx.inject(["settings"], child => {
@@ -333,14 +341,14 @@ export function apply(ctx, rawConfig = {}) {
   ctx.on("agent/disposed", ({ agent }) => sessions.drop(sessionKey(agent)));
 
   // 现场 dialog 的投递通道：走宿主命令生命周期，让注入在会话里留下一条可折叠记录。
-  ctx.inject(["webServer", "connection"], child => {
+  ctx.inject(["webServer"], child => {
     child.effect(() => child.webServer.register({
       kind: "exact",
       path: "/dsh-inject/turns",
-      handler: (req, res) => {
+      auth: "required",
+      handler: (req, res, peer) => {
+        if (!isOwnerPeer(peer)) return writeJson(res, 403, { ok: false, message: "owner access required" });
         if (req.method !== "POST") return writeJson(res, 405, { ok: false, message: "method not allowed" });
-        const admission = admitRequest(child.connection, req);
-        if (admission.rejection) return writeJson(res, admission.rejection, { ok: false, message: "request rejected" });
         void readJsonBody(req).then(async body => {
           const id = typeof body?.sessionId === "string" ? body.sessionId.trim() : "";
           if (!id) return writeJson(res, 400, { ok: false, message: "sessionId is required" });
@@ -362,10 +370,10 @@ export function apply(ctx, rawConfig = {}) {
     child.effect(() => child.webServer.register({
       kind: "exact",
       path: "/dsh-inject/fetch-remote",
-      handler: (req, res) => {
+      auth: "required",
+      handler: (req, res, peer) => {
+        if (!isOwnerPeer(peer)) return writeJson(res, 403, { ok: false, message: "owner access required" });
         if (req.method !== "POST") return writeJson(res, 405, { ok: false, message: "method not allowed" });
-        const admission = admitRequest(child.connection, req);
-        if (admission.rejection) return writeJson(res, admission.rejection, { ok: false, message: "request rejected" });
         void readJsonBody(req).then(async body => {
           const url = typeof body?.url === "string" ? body.url.trim() : "";
           if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) {
